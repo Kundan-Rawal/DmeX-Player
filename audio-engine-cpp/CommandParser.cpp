@@ -124,7 +124,10 @@ static void applyTargets(const std::array<float,20>& values) {
     g_trebleGain.store(values[1]);
     g_exciterNode.drive.set(values[2]);
     g_isUpscaleOn.store(values[2] > 0 || values[16] > 0);
-    g_widenerNode.width.set(values[3]);
+    // The directional renderer already expands the stereo residual. Allocate
+    // less of the width request upstream when both stages are contributing.
+    const float directional = values[17] > .5f ? values[4] : 0.0f;
+    g_widenerNode.width.set(1.0f + (values[3] - 1.0f) * (1.0f - .72f * directional));
     g_isWidenOn.store(values[3] != 1);
     g_spatializerNode.spatialIntensity.set(0.0f);
     g_8DNode.setSeparation(values[4]);

@@ -35,7 +35,7 @@ export function TrackOptions({ visMode, setVisMode, onManualEdit }: TrackOptions
     <label className="glass-menu-section track-option-section">
       <span className="glass-label-row"><span>{label}</span><output>{display}</output></span>
       <input className="glass-slider" aria-label={label} type="range" min={min} max={max} step={step}
-        value={value(key)} disabled={disabled} onChange={e => set(key, Number(e.target.value))} />
+        value={value(key)} disabled={disabled || (key === 'bassField' && value('roomBass') <= .5)} onChange={e => set(key, Number(e.target.value))} />
     </label>;
   return <div className="track-options">
     <div className="glass-menu-header">Track Options</div>

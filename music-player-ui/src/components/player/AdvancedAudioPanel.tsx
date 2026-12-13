@@ -34,7 +34,7 @@ export function AdvancedAudioPanel({ onManualEdit }: { onManualEdit?: () => void
     <label className="dsp-control" key={key}>
       <span className="dsp-label-row"><span>{label}</span><output>{format(value(key))}</output></span>
       <input className="dsp-slider" aria-label={label} type="range"
-        min={min} max={max} step={step} value={value(key)} disabled={disabled}
+        min={min} max={max} step={step} value={value(key)} disabled={disabled || (key === 'bassField' && value('roomBass') <= .5)}
         onChange={e => set(key, Number(e.target.value))} />
     </label>;
   const toggle = (key: Parameter, label: string) =>

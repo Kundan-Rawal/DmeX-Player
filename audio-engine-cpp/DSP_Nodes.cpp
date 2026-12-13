@@ -270,8 +270,8 @@ static void audiophile_eq_process(ma_node *node, const float **input, ma_uint32 
         const float presence = p->targetMid.next();
         if ((p->coefficientCounter++ & 31u) == 0) {
             if (fabsf(presence - p->lastPresence) > 0.0001f) {
-                p->presenceL.update_coeffs(p->sampleRate, 2500.0f, 0.8f, 6.0f * presence);
-                p->presenceR.update_coeffs(p->sampleRate, 2500.0f, 0.8f, 6.0f * presence);
+                p->presenceL.update_coeffs(p->sampleRate, 2050.0f, 0.8f, 6.0f * presence);
+                p->presenceR.update_coeffs(p->sampleRate, 2050.0f, 0.8f, 6.0f * presence);
                 p->lastPresence = presence;
             }
             if (fabsf(bass - p->lastBassDb) > 0.0001f) {
@@ -377,8 +377,10 @@ static void reverb_process(ma_node *pNode, const float **ppFramesIn, ma_uint32 *
 
         // Feed both channels independently, including centered sources, while
         // crossfeeding enough energy to create a room around the stereo image.
-        const float feedL = 0.70f * hpL + 0.30f * hpR;
-        const float feedR = 0.70f * hpR + 0.30f * hpL;
+        const float roomMid = .30f * (hpL + hpR);
+        const float roomSide = .20f * (hpL - hpR);
+        const float feedL = roomMid + roomSide;
+        const float feedR = roomMid - roomSide;
 
         float oL = 0, oR = 0;
         for (int j = 0; j < 4; ++j)
@@ -488,8 +490,9 @@ static void subwoofer_process(ma_node *node, const float **input, ma_uint32 *cou
         // their difference. Feeding a crossover branch into the peaks rotates the
         // delta against the dry signal near 100-130 Hz, which can make high Drive
         // cancel the exact upper-bass fundamentals it is meant to recover.
-        const float shapedBassL = p->midPeakL.process(p->subPeakL.process(L));
-        const float shapedBassR = p->midPeakR.process(p->subPeakR.process(R));
+        const float foundationL = p->subPeakL.process(L), foundationR = p->subPeakR.process(R);
+        const float shapedBassL = p->midPeakL.process(foundationL);
+        const float shapedBassR = p->midPeakR.process(foundationR);
 
         // A linked fast/slow envelope distinguishes a kick onset from sustained bass.
         // Linking both channels preserves the source's stereo position.
@@ -498,17 +501,18 @@ static void subwoofer_process(ma_node *node, const float **input, ma_uint32 *cou
         p->transientSlow += p->transientSlowCoef * (detector - p->transientSlow);
         const float onset = (std::max)(0.0f, p->transientFast - p->transientSlow);
         const float onsetRatio = (std::min)(1.0f, onset / (p->transientSlow + 0.015f));
-        const float punchGain = 0.42f * drive * onsetRatio;
-        const float tonalBlend = (std::min)(0.90f, 0.42f + 0.16f * drive + 0.12f * p->bassScarcity);
+        const float punchGain = (std::min)(.85f, .85f * drive) * onsetRatio;
+        const float tonalBlend = (std::min)(0.90f, 0.42f + 0.16f * drive + 0.12f * p->bassScarcity
+            + .13f * (std::clamp)(2.0f - drive, 0.0f, 1.0f));
         const float tonalDeltaL = (shapedBassL - L) * tonalBlend;
         const float tonalDeltaR = (shapedBassR - R) * tonalBlend;
 
         // Remove subsonic content as a difference signal, then add tonal weight and
         // the short upper-bass attack separately. There is no internal bass clipper;
         // the downstream lookahead limiter remains the single peak-control stage.
-        const float active = (std::min)(1.0f, drive / 0.02f);
-        const float punchDeltaL = (shapedBassL - L) * punchGain * 0.5f;
-        const float punchDeltaR = (shapedBassR - R) * punchGain * 0.5f;
+        const float active = (std::min)(1.0f, drive);
+        const float punchDeltaL = (shapedBassL - foundationL) * punchGain;
+        const float punchDeltaR = (shapedBassR - foundationR) * punchGain;
         float outL = L + active * (cleanL - bassL) + tonalDeltaL + punchDeltaL;
         float outR = R + active * (cleanR - bassR) + tonalDeltaR + punchDeltaR;
 

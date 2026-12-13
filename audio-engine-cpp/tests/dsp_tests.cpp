@@ -583,7 +583,7 @@ void adapterAndRawRouting() {
     float settings[20]{2.1f,12,1,2.5f,1,1,1,1,0.1f,30,1,1,1,1,0.98f,0.95f,1,1,1,0};
     check(apply_audio_settings(settings,20)==0, "one coherent advanced settings snapshot accepted");
     audio_apply_pending_parameters();
-    check(g_bassGain.load()==settings[0] && g_widenerNode.width.target.load()==settings[3] &&
+    check(g_bassGain.load()==settings[0] && std::abs(g_widenerNode.width.target.load()-1.42f)<.0001f &&
           g_8DNode.separationTarget()==settings[4] && g_reverbNode.wetMix.target.load()==settings[6] &&
           g_roomBass.load() && g_bassField.load()==settings[10] && g_upscaleTarget.load()==settings[16] && g_is8DModeOn.load(),
           "production control snapshot reaches bass, width, stage, room and harmonic DSP targets");
@@ -772,7 +772,32 @@ void transportRegression() {
     std::remove("transport-fixture.wav");g_ecoMode=false;
 }
 
-int main() {
+// Render a fixed 48 kHz stereo fixture through the actual playback graph for A/B.
+static int renderComparison(const char* mode, const char* source, const char* destination) {
+    g_ecoMode = true;
+    if (!engine_init_offline(48000)) return 1;
+    const std::array<float,20> enhanced{.63f,2.5f,.6f,1.5f,.9f,.8f,.25f,0,1,60,.2f,1,.5f,0,.72f,.6f,.5f,1,0,0};
+    if (apply_audio_settings(enhanced.data(),20) ||
+        execute_audio_command(std::string(mode)=="raw" ? "BYPASS_ALL 1" : "BYPASS_ALL 0") ||
+        execute_audio_command((std::string("LOAD ")+source).c_str()) || execute_audio_command("PLAY")) return 1;
+    ma_encoder enc;
+    auto cfg=ma_encoder_config_init(ma_encoding_format_wav,ma_format_f32,2,48000);
+    if (ma_encoder_init_file(destination,&cfg,&enc)!=MA_SUCCESS) return 1;
+    float block[512];
+    for(int i=0;i<48000*12;i+=256) {
+        engine_render_offline(block,256);
+        ma_uint64 written=0;
+        if(ma_encoder_write_pcm_frames(&enc,block,256,&written)!=MA_SUCCESS || written!=256) return 1;
+    }
+    ma_encoder_uninit(&enc);
+    uninit_audio_engine();
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if(argc==5 && std::string(argv[1])=="--compare" &&
+       (std::string(argv[2])=="raw" || std::string(argv[2])=="enhanced"))
+        return renderComparison(argv[2],argv[3],argv[4]);
     const auto start = std::chrono::steady_clock::now();
     try {
         sampleRateModes(); oversampling(); allpassAndLoudness(); toneAndBass(); spatialAndReverb(); measuredMobileAndAutomaticRoom(); airAndLimiter(); convolution(); adapterAndRawRouting(); productionControlSweep(); transportRegression();

@@ -82,9 +82,6 @@ export function AudioSettingsProvider({ children }: { children: React.ReactNode 
       next[PARAM.spatial] = 1;
       if (next[PARAM.separation] === 0) next[PARAM.separation] = 0.65;
     }
-    if (changes.roomBass === 1 && next[PARAM.bassField] === 0) next[PARAM.bassField] = 0.35;
-    if (changes.roomBass === 0 && changes.bassField === undefined) next[PARAM.bassField] = 0;
-    if ((changes.bassField ?? 0) > 0 && changes.roomBass !== 0) next[PARAM.roomBass] = 1;
     ++revision.current; ++mutations.current;
     valuesRef.current = next; setValues(next); if (!options?.preserveError) setError('');
     try { await applyAudioSettings(next); }
