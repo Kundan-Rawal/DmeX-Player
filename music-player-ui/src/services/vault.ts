@@ -1,22 +1,13 @@
-import { load, Store } from "@tauri-apps/plugin-store";
+import { load } from '@tauri-apps/plugin-store';
+import { invoke } from '@tauri-apps/api/core';
+import { createDurableVault } from './durableVault';
 
-let store: Store | null = null;
-
-// Singleton pattern guarantees we only load the database into RAM once.
-export const initVault = async (): Promise<Store> => {
-  if (!store) {
-    store = await load('library.json', { autoSave: false, defaults: {} });
-  }
-  return store;
-};
-
-export const vaultSet = async (key: string, value: any): Promise<void> => {
-  const s = await initVault();
-  await s.set(key, value);
-  await s.save();
-};
-
-export const vaultGet = async <T>(key: string): Promise<T | null> => {
-  const s = await initVault();
-  return await s.get<T>(key) || null;
-};
+const vault = createDurableVault({
+  loadLegacy: () => load('library.json', { autoSave: false, defaults: {} }),
+  read: key => invoke<string | null>('get_setting', { key: `vault:${key}` }),
+  write: (key, value) => invoke('set_setting', { key: `vault:${key}`, value }),
+  mirrorError: error => console.warn('Legacy state mirror unavailable; database copy is saved.', error),
+});
+export const initVault = vault.initialize;
+export const vaultSet = vault.set;
+export const vaultGet = vault.get;

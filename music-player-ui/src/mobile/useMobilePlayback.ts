@@ -36,7 +36,7 @@ export function useMobilePlayback(enabled: boolean, ready: boolean, library: Tra
     ref.current = snapshot.queue; setQueue(snapshot.queue);
     if (changed) {
       const entry = queueCurrent(snapshot.queue);
-      if (entry) { flush(); void loader.current(entry.track, { native: true, autoplay: snapshot.playing }).catch(() => setError('Player display could not be updated.')); }
+      if (entry) { flush(); telemetry.current = { path: entry.track.path, time: snapshot.queue.position || 0, listened: 0, pending: 0, counted: false }; void loader.current(entry.track, { native: true, autoplay: snapshot.playing }).catch(() => setError('Player display could not be updated.')); }
     }
   };
   useEffect(() => {
@@ -52,7 +52,16 @@ export function useMobilePlayback(enabled: boolean, ready: boolean, library: Tra
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    invoke<string | null>('get_setting', { key: KEY }).then(raw => { if (active && raw && !ref.current.entries.length) commit(parseQueue(raw)); }).catch(() => {}).finally(() => { if (active) setHydrated(true); });
+    Promise.all([
+      invoke<string | null>('get_setting', { key: KEY }),
+      invoke<string | null>('get_setting', { key: 'dmex_mobile_position_v1' }),
+    ]).then(([raw, position]) => {
+      if (!active) return;
+      const restored = raw ? parseQueue(raw) : ref.current;
+      if (position) { try { const saved = JSON.parse(position); if (saved.currentId === restored.currentId && Number.isFinite(saved.position)) restored.position = Math.max(0, saved.position); } catch {} }
+      // The database is authoritative; browser storage is a fallback for migration.
+      ref.current = restored; setQueue(restored);
+    }).catch(() => setError('Saved queue could not be read. Using the available local copy.')).finally(() => { if (active) setHydrated(true); });
     return () => { active = false; };
   }, [enabled, commit]);
   useEffect(() => {
@@ -60,7 +69,7 @@ export function useMobilePlayback(enabled: boolean, ready: boolean, library: Tra
     const timer = setTimeout(() => {
       const raw = JSON.stringify(ref.current);
       try { localStorage.setItem(KEY, raw); } catch { setError('Queue could not be saved on this device.'); }
-      invoke('set_setting', { key: KEY, value: raw }).catch(() => setError('Queue backup could not be saved. Your current session is still available.'));
+      if (!IS_ANDROID) invoke('set_setting', { key: KEY, value: raw }).catch(() => setError('Queue backup could not be saved. Your current session is still available.'));
     }, 350);
     return () => clearTimeout(timer);
   }, [queue, enabled, hydrated]);
@@ -111,7 +120,11 @@ export function useMobilePlayback(enabled: boolean, ready: boolean, library: Tra
   }, [enabled, ready, hydrated, run]);
   useEffect(() => {
     if (!enabled) return;
-    const save = () => { flush(); try { localStorage.setItem(KEY, JSON.stringify(ref.current)); } catch {} };
+    const save = () => {
+      flush();
+      try { localStorage.setItem(KEY, JSON.stringify(ref.current)); } catch {}
+      if (!IS_ANDROID) void invoke('set_setting', { key: KEY, value: JSON.stringify(ref.current) }).catch(() => setError('Queue position could not be saved.'));
+    };
     const timer = setInterval(save, 10000);
     window.addEventListener('pagehide', save); document.addEventListener('visibilitychange', save);
     return () => { clearInterval(timer); save(); window.removeEventListener('pagehide', save); document.removeEventListener('visibilitychange', save); };

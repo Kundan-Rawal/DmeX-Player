@@ -1,7 +1,8 @@
+import { readSavedLyrics, saveLyrics } from './services/savedLyrics';
 import React, { useEffect, useRef, useState, useMemo,useCallback, useLayoutEffect } from "react";
 import { Track, NavView, Taste, CustomPlaylist, IS_ANDROID, IS_MOBILE, LyricLine } from './types/index';
 import { open } from "@tauri-apps/plugin-dialog";
-import { readFile, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import { readFile, writeTextFile } from "@tauri-apps/plugin-fs";
 // import { appDataDir, join } from "@tauri-apps/api/path";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
@@ -12,7 +13,7 @@ import "./App.css";
 import { AlbumGalleryView } from './views/AlbumGalleryView';
 import { ArtistGalleryView } from './views/ArtistGalleryView';
 import { CloudFetchView } from './views/CloudFetchView';
-import { vaultGet, vaultSet, initVault } from './services/vault';
+import { vaultGet, vaultSet } from './services/vault';
 import { splitArtists, artistCacheKey, artistIdentity } from './utils/artistEngine';
 import { formatTime, parseLRC } from './utils/formatters';
 import { PlaylistGalleryView } from './views/PlaylistGalleryView';
@@ -136,6 +137,8 @@ function App() {
   useEffect(() => { themeColorRef.current = themeColor; }, [themeColor]);
   const [themeText, setThemeText]           = useState<string>(BRAND.text);
   const [blobColors, setBlobColors]         = useState<string[]>([...DEFAULT_AMBIENT_COLORS]);
+  const activeLyricsPath = useRef('');
+  const lyricsVersions = useRef(new Map<string, number>());
   const [lyrics, setLyrics]                 = useState<LyricLine[]>([]);
   const [isExpanded, setIsExpanded]         = useState(false);
   const isExpandedRef = useRef(false);
@@ -502,7 +505,6 @@ function App() {
       } catch (err) { console.error("CRITICAL: SQLite get_playlists failed", err); }
 
       try {
-        await initVault();
         const settings = await vaultGet<any>('app_settings');
         if (settings) {
           if (settings.isDarkMode !== undefined) setIsDarkMode(settings.isDarkMode);
@@ -549,7 +551,7 @@ function App() {
                      setTrackArtist(track.artist);
                      setLyrics(track.lyrics?.length ? track.lyrics : []);
                      setAlbumArt(track.thumb || null);
-                     const storedLyrics = await vaultGet<string>(`lrc_${track.path}`);
+                     const storedLyrics = await readSavedLyrics(track);
                      if (storedLyrics) setLyrics(parseLRC(storedLyrics));
                      setDetectedProfile(classifyAudio(0,0,0,0,track));
                      try {
@@ -895,12 +897,12 @@ function App() {
             const native = await extractTrackMetadata(track);
             let localLyrics = track.lyrics || [];
             try {
-              const stored = await vaultGet<string>(`lrc_${track.path}`);
-              const text = stored || (!track.path.startsWith('content://') ? await readTextFile(track.path.slice(0, track.path.lastIndexOf('.')) + '.lrc') : null);
+              const text = await readSavedLyrics(track);
               if (text) localLyrics = parseLRC(text);
             } catch {}
             const current = playlistRef.current.find(t => t.path === track.path);
             if (!current) continue;
+            localLyrics = current.lyrics?.length ? current.lyrics : localLyrics;
             const updated = { ...current, ...native, lyrics: localLyrics };
             if (!removedSources.current.has(updated.path)) await invoke('add_to_library', { track: updated });
             playlistRef.current = playlistRef.current.map(t => t.path === track.path ? updated : t);
@@ -979,12 +981,21 @@ function App() {
   const playTrack = async (track:Track, options: MobileLoadOptions = {}) => {
     if (!track) return;
     const id=++loadIdRef.current;
+    activeLyricsPath.current = track.path;
     if (!options.native) { sound.beginSource(); try { await writeToEngine('STOP'); } catch (_) {} }
     if (id!==loadIdRef.current) return;
     currentTimeRef.current=0;lastCountedTrackRef.current=null;setDuration(track.duration || 0);
     setCurrentTrack(track);setIsPlaying(false);setCurrentTime(0);setTrackTitle(track.name);setTrackArtist(track.artist);
     setDetectedProfile(null);detectedProfileRef.current=null;setLyrics(track.lyrics?.length?track.lyrics:[]);
     setAlbumArt(prev=>{if(prev?.startsWith('blob:')) URL.revokeObjectURL(prev);return track.thumb || null;});
+    const lyricsVersion = lyricsVersions.current.get(track.path) || 0;
+    void readSavedLyrics(track).then(text => {
+      if (!text || id !== loadIdRef.current || lyricsVersion !== (lyricsVersions.current.get(track.path) || 0)) return;
+      const parsed = parseLRC(text);
+      setLyrics(parsed);
+      playlistRef.current = playlistRef.current.map(t => t.path === track.path ? { ...t, lyrics: parsed } : t);
+      setPlaylist(prev => prev.map(t => t.path === track.path ? { ...t, lyrics: parsed } : t));
+    }).catch(error => console.error('Saved lyrics could not be read:', error));
     try{
       if(id!==loadIdRef.current) return;
       let playbackPath = track.path;
@@ -1032,19 +1043,6 @@ function App() {
           if (id !== loadIdRef.current) return;
 
 
-          // 2. SHARED LOGIC: LRC Loader and DB Sync (Uses elevated title/artist)
-          try {
-            let lrcText = null;
-            lrcText = await vaultGet(`lrc_${track.path}`);
-            if (!lrcText && !track.path.startsWith('content://')) {
-              const lrcPath = track.path.substring(0, track.path.lastIndexOf('.')) + '.lrc';
-              lrcText = await readTextFile(lrcPath);
-            }
-            if (id === loadIdRef.current && lrcText && typeof lrcText === 'string') {
-               setLyrics(parseLRC(lrcText));
-            }
-          } catch (_) {}
-          
           if (id !== loadIdRef.current) return;
           const current = playlistRef.current.find(t => t.path === track.path) || track;
           const updated = { ...current, ...native };
@@ -1072,26 +1070,20 @@ function App() {
   mobileLoaderRef.current = playTrack;
 
   const finalizeLyrics = async (track: Track, lrc: string) => {
-    const parsed = parseLRC(lrc);
-    if (!parsed.length) throw new Error('No valid synced lyrics received');
-    if (stateRefs.current.currentTrack?.path === track.path) setLyrics(parsed);
+    lyricsVersions.current.set(track.path, (lyricsVersions.current.get(track.path) || 0) + 1);
+    // Confirm the durable write before reporting success or replacing visible lyrics.
+    const parsed = await saveLyrics(track, lrc);
+    playlistRef.current = playlistRef.current.map(t => t.path === track.path ? { ...t, lyrics: parsed } : t);
     setPlaylist(prev => prev.map(t => t.path === track.path ? { ...t, lyrics: parsed } : t));
-
-    try {
-      await vaultSet(`lrc_${track.path}`, lrc);
-      if (IS_ANDROID || track.path.startsWith('content://')) {
-        console.log(`%c[Persistence] Lyrics vaulted for: ${track.name}`, "color: #ffeb3b;");
-      }else {
-        // DESKTOP: Create the physical .lrc sidecar file
-        const lrcPath = track.path.substring(0, track.path.lastIndexOf('.')) + '.lrc';
-        await writeTextFile(lrcPath, lrc); 
-        console.log(`%c[Persistence] Lyrics saved to disk: ${lrcPath}`, "color: #ffeb3b;");
+    setCurrentTrack(current => current?.path === track.path ? { ...current, lyrics: parsed } : current);
+    if (activeLyricsPath.current === track.path) setLyrics(parsed);
+    if (!IS_ANDROID && !track.path.startsWith('content://') && !/^https?:/.test(track.path)) {
+      const dot = track.path.lastIndexOf('.');
+      if (dot > track.path.lastIndexOf('/') && dot > track.path.lastIndexOf('\\')) {
+        await writeTextFile(track.path.slice(0, dot) + '.lrc', lrc).catch(error => console.warn('Lyrics saved in database; sidecar unavailable.', error));
       }
-      setScanProgress('Lyrics saved permanently.');
-    } catch (e) {
-      console.error("[Persistence] Failed to save lyrics", e);
     }
-
+    setScanProgress('Lyrics saved on this device.');
     setTimeout(() => setScanProgress(''), 3000);
   };
 
@@ -1894,7 +1886,7 @@ function App() {
                 onFetchLyrics={async () => {
                   if (currentTrack) {
                     const lrc = await fetchLyricsOnline(currentTrack, setScanProgress);
-                    if (lrc) finalizeLyrics(currentTrack, lrc);
+                    if (lrc) await finalizeLyrics(currentTrack, lrc);
                   }
                 }}
                 writeToEngine={writeToEngine}

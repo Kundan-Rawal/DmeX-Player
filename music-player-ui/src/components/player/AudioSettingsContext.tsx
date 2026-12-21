@@ -83,7 +83,7 @@ export function AudioSettingsProvider({ children }: { children: React.ReactNode 
       if (next[PARAM.separation] === 0) next[PARAM.separation] = 0.65;
     }
     ++revision.current; ++mutations.current;
-    valuesRef.current = next; setValues(next); if (!options?.preserveError) setError('');
+    valuesRef.current = next; setValues(next); localStorage.setItem('dmex_audio_v2', JSON.stringify(next)); if (!options?.preserveError) setError('');
     try { await applyAudioSettings(next); }
     catch (e) { setError(String(e)); throw e; }
     finally { if (--mutations.current === 0) await refresh(); }
@@ -92,9 +92,12 @@ export function AudioSettingsProvider({ children }: { children: React.ReactNode 
     await command('AUTO_REVERB ' + (enabled ? '1' : '0'));
     localStorage.setItem('dmex_auto_reverb', String(enabled));
   }, [command]);
+  const assetRevision = useRef({ headphone: 0, environment: 0 });
   const loadAsset = useCallback(async (id: string, correction: boolean) => {
     const selected = (correction ? HEADPHONE_MODELS : ACOUSTIC_ENVIRONMENTS).find(v => v.id === id);
     if (!selected) throw new Error('Unknown audio asset');
+    const channel = correction ? 'headphone' : 'environment';
+    const version = ++assetRevision.current[channel];
     ++operations.current; setBusy(true); setError('');
     try {
       if (!selected.path) {
@@ -102,10 +105,12 @@ export function AudioSettingsProvider({ children }: { children: React.ReactNode 
       } else {
         const physical = await Promise.all(selected.path.split('|').map(assetPath =>
           invoke<string>('extract_and_load_ir', { assetPath })));
+        if (version !== assetRevision.current[channel]) return;
         await sendAudioCommand((correction ? 'HEADPHONE_CORRECTION ' :
           physical.length === 2 ? 'LOAD_IR_DUAL ' : 'LOAD_IR ') + physical.join('|'));
         if (!correction) await sendAudioCommand('CONVOLUTION 0.35');
       }
+      if (version !== assetRevision.current[channel]) return;
       if (correction) { setHeadphone(id); localStorage.setItem('dmex_headphone_model', id); }
       else { setEnvironment(id); localStorage.setItem('dmex_environment_v2', id); }
       await refresh();
