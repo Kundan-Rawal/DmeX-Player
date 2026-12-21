@@ -59,7 +59,7 @@
 .dmex-mobile-mini-ambient{opacity:.65}
 .dmex-mobile-palette-ambient::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.26)}
 [data-theme=light] .dmex-mobile-palette-ambient::after{background:rgba(255,255,255,.25)}
-.app-layout[data-mobile-redesign=true] footer.bottom-player:not(.expanded){background:var(--m-mini-base)!important}
+.app-layout[data-mobile-redesign=true] footer.bottom-player:not(.expanded){background:linear-gradient(110deg,color-mix(in srgb,var(--blob-1,var(--theme-color)) 48%,transparent),color-mix(in srgb,var(--blob-2,var(--theme-color)) 38%,transparent)),color-mix(in srgb,var(--m-mini-base) 82%,transparent)!important}
 .dmex-mobile-shell[data-player-open=true] .dmex-mobile-palette-field,.bottom-player.expanded .dmex-mobile-palette-field{animation-play-state:paused}
 @keyframes dmex-row-color-flow{from{transform:translate3d(-24%,-8%,0) rotate(-12deg) scale(1.05)}to{transform:translate3d(36%,10%,0) rotate(16deg) scale(1.25)}}
 @media(prefers-reduced-motion:reduce){.dmex-mobile-palette-field{animation:none}}
@@ -126,7 +126,7 @@ html[data-mobile-launch],html[data-mobile-launch] body{overscroll-behavior-x:non
 @media(prefers-reduced-motion:reduce){.dmex-mobile-queue-row,.dmex-mobile-icon,.dmex-mobile-smart,.dmex-mobile-album,.dmex-mobile-primary,.dmex-mobile-action,.dmex-mobile-tabs button{transition:none}.dmex-mobile-sheet,.dmex-mobile-sheet-backdrop,.dmex-mobile-snackbar{animation:none}}
 
 /* The pill never resizes: the fixed-size expanded sheet is a sibling layer. */
-.app-layout[data-mobile-redesign=true] footer.bottom-player{left:calc(8px + var(--dmex-inset-left,env(safe-area-inset-left,0px)))!important;right:calc(8px + var(--dmex-inset-right,env(safe-area-inset-right,0px)))!important;bottom:calc(8px + var(--dmex-inset-bottom,env(safe-area-inset-bottom,12px)))!important;top:auto!important;width:auto!important;height:64px!important;max-width:none!important;min-width:0!important;border:0!important;border-radius:999px!important;padding:0!important;transform:none!important;transition:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--m-mini-base)!important;z-index:1000!important;box-sizing:border-box}
+.app-layout[data-mobile-redesign=true] footer.bottom-player{left:calc(8px + var(--dmex-inset-left,env(safe-area-inset-left,0px)))!important;right:calc(8px + var(--dmex-inset-right,env(safe-area-inset-right,0px)))!important;bottom:calc(8px + var(--dmex-inset-bottom,env(safe-area-inset-bottom,12px)))!important;top:auto!important;width:auto!important;height:64px!important;max-width:none!important;min-width:0!important;border:0!important;border-radius:999px!important;padding:0!important;transform:none!important;transition:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:linear-gradient(110deg,color-mix(in srgb,var(--blob-1,var(--theme-color)) 48%,transparent),color-mix(in srgb,var(--blob-2,var(--theme-color)) 38%,transparent)),color-mix(in srgb,var(--m-mini-base) 82%,transparent)!important;z-index:1000!important;box-sizing:border-box}
 .app-layout[data-mobile-redesign=true] .dmex-mobile-mini{opacity:1!important;transition:none}
 .app-layout[data-mobile-redesign=true] .expanded-player-content[data-mobile-player-sheet]{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;z-index:2000!important;transform:translate3d(0,100%,0);visibility:hidden;opacity:1;transition:none!important;will-change:auto!important;overflow:hidden;backface-visibility:hidden}
 .app-layout[data-mobile-redesign=true] .expanded-player-content[data-phase=opening],.app-layout[data-mobile-redesign=true] .expanded-player-content[data-phase=closing]{will-change:transform!important}
@@ -153,3 +153,18 @@ html[data-mobile-launch],html[data-mobile-launch] body{overscroll-behavior-x:non
 .dmex-mobile-track-section { background: transparent; }
 .dmex-mobile-current-section { right: auto; width: max-content; max-width: calc(100% - 48px); border-radius: 0 0 12px 12px; padding: 4px 14px; background: var(--m-bg); z-index: 3; }
 .dmex-mobile-collection-summary > .dmex-mobile-initial { width:58px; height:58px; flex:0 0 58px; border-radius:50%; }
+
+/* Floating pill: only the pill paints a surface; library content continues behind it. */
+.app-layout[data-mobile-redesign=true] .dmex-mobile-shell {
+  padding-bottom:var(--dmex-inset-bottom,env(safe-area-inset-bottom,0px))!important;
+}
+.app-layout[data-mobile-redesign=true] footer.bottom-player {
+  overflow:hidden!important;
+  clip-path:inset(0 round 999px);
+  backdrop-filter:blur(18px) saturate(125%)!important;
+  -webkit-backdrop-filter:blur(18px) saturate(125%)!important;
+  box-shadow:0 6px 24px rgba(0,0,0,.18);
+}
+.dmex-mobile-page-scroll { padding-bottom:88px; }
+.dmex-mobile-track-scroll { padding-bottom:84px; box-sizing:border-box; }
+.dmex-mobile-track-index { bottom:80px; }
