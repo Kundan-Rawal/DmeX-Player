@@ -1,6 +1,7 @@
+import { CustomSelect } from '../components/common/CustomSelect';
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { Track } from '../types';
-import { buildArtistDictionary, artistCacheKey } from '../utils/artistEngine';
+import { buildArtistDictionary, artistCacheKey, artistIdentity, sortArtists, ArtistSort, parseArtistSort, ARTIST_SORT_OPTIONS, findArtistArtwork } from '../utils/artistEngine';
 import { X, Search, Trash2, Pause, RefreshCw } from 'lucide-react';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 
@@ -14,7 +15,7 @@ const IS_ANDROID = navigator.userAgent.toLowerCase().includes('android');
 
 export const ArtistGalleryView = ({ playlist, setCurrentView }: ArtistGalleryProps) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortMode, setSortMode] = useState<'A-Z' | 'Count'>('A-Z');
+  const [sortMode, setSortMode] = useState<ArtistSort>(() => parseArtistSort(localStorage.getItem('dmex_artist_sort')));
   
   // Sync state
   const [isSyncing, setIsSyncing] = useState(false);
@@ -35,17 +36,11 @@ export const ArtistGalleryView = ({ playlist, setCurrentView }: ArtistGalleryPro
     let result = [...allArtists];
 
     if (searchQuery.trim() !== '') {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(a => a.name.toLowerCase().includes(q));
+      const q = artistIdentity(searchQuery);
+      result = result.filter(a => artistIdentity(a.name).includes(q));
     }
 
-    if (sortMode === 'Count') {
-      result.sort((a, b) => b.trackIds.length - a.trackIds.length || a.name.localeCompare(b.name));
-    } else {
-      result.sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    return result;
+    return sortArtists(result, sortMode);
   }, [allArtists, searchQuery, sortMode]);
 
   // Virtualized Scroll Loader
@@ -251,17 +246,11 @@ export const ArtistGalleryView = ({ playlist, setCurrentView }: ArtistGalleryPro
           {isSyncing ? 'Pause' : 'Sync Art'}
         </button>
 
-        {/* Sort Dropdown */}
-        <div 
-          onClick={() => setSortMode(prev => prev === 'A-Z' ? 'Count' : 'A-Z')}
-          style={{ 
-            background: 'var(--bg-raised)', border: '1px solid var(--border)', 
-            color: 'var(--text-primary)', padding: '8px 16px', borderRadius: '8px', 
-            fontSize: '13px', fontWeight: 600, cursor: 'pointer', marginLeft: IS_ANDROID ? 0 : 'auto',
-            display: 'flex', alignItems: 'center', gap: '6px'
-          }}>
-          Sort: {sortMode} <span style={{ fontSize: '10px', opacity: 0.6 }}>▼</span>
+        <div style={{ marginLeft: IS_ANDROID ? 0 : 'auto' }}>
+          <CustomSelect label="Sort artists" value={sortMode} options={ARTIST_SORT_OPTIONS}
+            onChange={value => { const next = parseArtistSort(value); setSortMode(next); setVisibleCount(40); localStorage.setItem('dmex_artist_sort', next); }} />
         </div>
+
       </div>
 
       {/* The Artist Grid */}
@@ -272,7 +261,7 @@ export const ArtistGalleryView = ({ playlist, setCurrentView }: ArtistGalleryPro
       }}>
         {displayArtists.slice(0, visibleCount).map((artist) => {
           // Construct the card
-          const rawPath = artistImages[getSafeName(artist.name)] || artist.localImagePath;
+          const rawPath = findArtistArtwork(artistImages, artist.name) || artist.localImagePath;
           const imagePath = rawPath ? convertFileSrc(rawPath) : null;
 
           return (

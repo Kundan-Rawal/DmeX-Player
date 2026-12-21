@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { artistCacheKey } from '../utils/artistEngine';
+import { artistCacheKey, findArtistArtwork } from '../utils/artistEngine';
 
 export function useArtistArtwork(names: string[]) {
   const [images, setImages] = useState<Record<string, string>>({});
@@ -40,14 +40,14 @@ export function useArtistArtwork(names: string[]) {
   }, []);
   const ensure = useCallback(async (name: string) => {
     const key = artistCacheKey(name);
-    if (imagesRef.current[key]) return;
+    if (findArtistArtwork(imagesRef.current, name)) return;
     const path = await invoke<string | null>('download_artist_art', { artistName: name }).catch(() => null);
     if (path && mounted.current) setImages(previous => ({ ...previous, [key]: path }));
   }, []);
   const start = useCallback(() => {
     const state = job.current;
     if (state.index >= state.names.length) {
-      state.names = namesRef.current.filter(name => !imagesRef.current[artistCacheKey(name)]);
+      state.names = namesRef.current.filter(name => !findArtistArtwork(imagesRef.current, name));
       state.index = 0; state.failed = 0;
     }
     state.enabled = state.names.length > state.index;
@@ -61,5 +61,5 @@ export function useArtistArtwork(names: string[]) {
     job.current.names = []; job.current.index = 0; job.current.failed = 0;
     setImages({}); setStatus({ running: false, done: 0, total: 0, failed: 0 });
   }, []);
-  return { images, status, start, pause, clear, ensure, missing: names.filter(name => !images[artistCacheKey(name)]).length };
+  return { images, status, start, pause, clear, ensure, missing: names.filter(name => !findArtistArtwork(images, name)).length };
 }

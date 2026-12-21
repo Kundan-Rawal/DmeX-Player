@@ -39,6 +39,9 @@ if (query.has('mobile')) {
       artist: query.has('navigation') ? i === 159 ? 'Unknown Artist' : `Artist ${i % 50 + 1}` : ['Kira Lane', 'Aarav', 'The Coast', 'Mina'][i % 4], album: `Sessions ${i % (query.has('navigation') ? 40 : 8) + 1}`, duration: 180 + i, dateAdded: 1794355200 - i * 1000, thumb: canvas.toDataURL(), metadataLoaded: true,
       isFavorite: i < 3, playCount: i < 8 ? 8 - i : 0, totalSecondsListened: i < 8 ? 3000 - i * 100 : 0, lastPlayed: i < 4 ? 1794355200000 - i * 1000 : 0 });
   }
+  if (query.has('artist-grouping')) tracks.forEach((track, index) => {
+    track.artist = index < 50 ? ['AR Rahman', 'A.R. Rahman', 'A. R. Rahman'][index % 3] : index < 70 ? 'Sonu Nigam' : 'Shreya Ghoshal';
+  });
   if (query.has('navigation')) tracks.forEach(track => { artistImages[artistCacheKey(track.artist)] = `/artist-art/${artistCacheKey(track.artist)}.png`; });
   if (query.has('iteration')) tracks.forEach((track, index) => { track.year = ['1880', '2003', '2004', '1879', '2001-07-15', '', '1995', '1996'][index % 8]; track.genre = ['Jazz', 'Metal', 'Pop', 'Classical'][index % 4]; });
   if (query.has('iteration')) tracks[0].year = '2024';

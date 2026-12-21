@@ -59,7 +59,7 @@ export function routeTracks(route: MobileRoute, tracks: Track[], favourites: Set
   if (route.kind === 'collection') return smartTracks(route.id, tracks, recent);
   if (route.kind === 'playlist' || route.kind === 'playlistEdit') { const byPath = new Map(tracks.map(t => [t.path, t])); return (playlists.find(p => p.id === route.id)?.trackPaths || []).map(path => byPath.get(path)).filter((t): t is Track => !!t); }
   if (route.kind === 'album') return tracks.filter(t => albumId(t) === route.id).sort((a, b) => (a.discNumber || 0) - (b.discNumber || 0) || (a.trackNumber || 0) - (b.trackNumber || 0) || a.name.localeCompare(b.name));
-  if (route.kind === 'artist') return tracks.filter(t => splitArtists(t.artist).some(name => {
+  if (route.kind === 'artist') return tracks.filter(t => splitArtists(t.artist || t.albumArtist || 'Unknown Artist').some(name => {
     const id = artistIdentity(name);
     return (!id || id === 'unknown' || id === 'unknownartist' ? 'unknown-artist' : id) === route.id;
   }));
