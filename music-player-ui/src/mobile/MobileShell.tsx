@@ -6,7 +6,7 @@ import { FolderModal } from '../modals/modals';
 import { ToggleSwitch } from '../components/common/ToggleSwitch';
 import { CustomSelect } from '../components/common/CustomSelect';
 import { LibraryFilters, MINIMUM_DURATIONS } from '../utils/libraryFilters';
-import { artistIdentity, buildArtistDictionary, sortArtists, parseArtistSort, ArtistSort, ARTIST_SORT_OPTIONS, findArtistArtwork } from '../utils/artistEngine';
+import { artistIdentity, buildArtistDictionary, sortArtists, parseArtistSort, ArtistSort, ARTIST_SORT_OPTIONS, findArtistArtwork, ArtistProfile } from '../utils/artistEngine';
 import { formatTime } from '../utils/formatters';
 import { CloudFetchView } from '../views/CloudFetchView';
 import { BypassAllButton } from '../components/player/AdvancedAudioPanel';
@@ -87,6 +87,44 @@ function RememberedScroll({ scrollKey, positions, className = '', children }: { 
   useLayoutEffect(() => { if (active && ref.current) ref.current.scrollTop = positions.current[scrollKey] || 0; }, [active, scrollKey, positions]);
   return <div ref={ref} className={`dmex-mobile-page-scroll ${className}`} data-scroll-key={scrollKey} onScroll={event => { if (!event.currentTarget.closest('[data-current=false]')) positions.current[scrollKey] = event.currentTarget.scrollTop; }}>{children}</div>;
 }
+const ArtistList = React.memo(function ArtistList({ artists, images, sort, onSort, onOpen, positions, scrollKey }: {
+  artists: ArtistProfile[]; images: Record<string,string>; sort: ArtistSort;
+  onSort: (value: string) => void; onOpen: (id: string) => void;
+  positions: React.RefObject<Record<string,number>>; scrollKey: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null), active = useContext(MobilePageActiveContext);
+  const [top, setTop] = useState(0), [height, setHeight] = useState(600);
+  const rowHeight = 72;
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el || !active) return;
+    el.scrollTop = positions.current[scrollKey] || 0; setTop(el.scrollTop);
+    const measure = () => setHeight(el.clientHeight);
+    const observer = new ResizeObserver(measure); observer.observe(el); measure();
+    return () => observer.disconnect();
+  }, [active, positions, scrollKey]);
+  const first = Math.max(0, Math.floor(top / rowHeight) - 5);
+  const last = Math.min(artists.length, first + Math.ceil(height / rowHeight) + 12);
+  return <div ref={ref} className="dmex-mobile-page-scroll dmex-mobile-artists-scroll" onScroll={event => {
+    const value = event.currentTarget.scrollTop;
+    if (active) positions.current[scrollKey] = value;
+    setTop(value);
+  }}>
+    <div className="dmex-mobile-list-toolbar dmex-mobile-artists-toolbar"><span>{countLabel(artists.length, 'artist')}</span>
+      <CustomSelect label="Sort artists" value={sort} options={ARTIST_SORT_OPTIONS} onChange={onSort} />
+    </div>
+    <div style={{ position: 'relative', height: artists.length * rowHeight }}>
+      {artists.slice(first,last).map((artist,index) => {
+        const image = findArtistArtwork(images, artist.name);
+        return <button className="dmex-mobile-simple-row dmex-mobile-artist-row" key={artist.id}
+          style={{ position:'absolute', top:(first+index)*rowHeight, left:0, right:0, height:rowHeight }} onClick={() => onOpen(artist.id)}>
+          {image ? <Artwork src={convertFileSrc(image)} /> : <span className="dmex-mobile-initial">{artist.name.slice(0,1).toLocaleUpperCase()}</span>}
+          <span><strong>{artist.name}</strong><small>{countLabel(artist.trackIds.length)}</small></span><ChevronRight size={18} />
+        </button>;
+      })}
+    </div>
+    {!artists.length && <div className="dmex-mobile-empty"><h2>No artists yet</h2><p>Your artists appear when you add music.</p></div>}
+  </div>;
+});
 function MobileTabs({ active, onChange }: { active: MobileTab; onChange: (tab: MobileTab) => void }) {
   const ref = useRef<HTMLElement>(null), programmatic = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const activeRef = useRef(active), mounted = useRef(false); activeRef.current = active;
@@ -232,9 +270,14 @@ export function MobileShell(p: Props) {
   useEffect(() => { if (p.queueRequest) navRef.current.navigate({ kind: 'queue' }); }, [p.queueRequest]);
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => { setNotice(''); setUndo(null); }, 5500); return () => clearTimeout(timer); }, [notice]);
   const notify = useCallback((message: string) => { setNotice(message); setUndo(null); }, []);
+  const changeArtistSort = useCallback((value: string) => {
+    const next = parseArtistSort(value); setArtistSort(next); localStorage.setItem('dmex_artist_sort', next);
+  }, []);
+  const openArtist = useCallback((id: string) => navRef.current.navigate({ kind:'artist', id }), []);
   const albums = useMemo(() => albumGroups(p.tracks), [p.tracks]);
   const artists = useMemo(() => sortArtists(buildArtistDictionary(p.tracks), artistSort), [p.tracks, artistSort]);
-  const artistArt = useArtistArtwork(artists.map(artist => artist.name)), artistImages = artistArt.images;
+  const artistNames = useMemo(() => artists.map(artist => artist.name), [artists]);
+  const artistArt = useArtistArtwork(artistNames), artistImages = artistArt.images;
   const folders = useMemo(() => { const map = new Map<string, Track[]>(); p.tracks.forEach(t => { const key = folderPath(t); const value = map.get(key) || []; value.push(t); map.set(key, value); }); return [...map].sort(([a], [b]) => a.localeCompare(b)); }, [p.tracks]);
   const byPath = useMemo(() => new Map(p.tracks.map(t => [t.path, t])), [p.tracks]);
   const root = route.kind === 'library', tab = root ? route.tab : null;
@@ -304,7 +347,8 @@ export function MobileShell(p: Props) {
       </>}
       {root && tab === 'playlists' && <RememberedScroll key="playlists" scrollKey={routeKey(route)} positions={positions}><div className="dmex-mobile-smart-grid">{(['recentlyAdded', 'recentlyPlayed', 'mostPlayed'] as const).map((id, i) => { const tracks = smartTracks(id, p.tracks, p.playback.recent); const Icon = [Clock3, History, ListMusic][i]; return <button className="dmex-mobile-smart" data-collection={id} key={id} onClick={() => nav.navigate({ kind: 'collection', id })}><MobileCollectionArtwork tracks={tracks} icon={Icon} /><strong>{SMART_TITLES[id]}</strong><span>{countLabel(tracks.length)}</span></button>; })}</div><div className="dmex-mobile-section-title"><h2>My playlists</h2><button className="dmex-mobile-icon" aria-label="Create playlist" onClick={() => openCreate()}><Plus size={23} /></button></div>{!p.playlists.length && <p className="dmex-mobile-secondary">Your playlists will appear here.</p>}{p.playlists.map(pl => { const tracks = pl.trackPaths.map(path => byPath.get(path)).filter((t): t is Track => !!t); return <div className="dmex-mobile-entity-row" key={pl.id}><button onClick={() => nav.navigate({ kind: 'playlist', id: pl.id })}><Artwork track={tracks[0]} /><span><strong>{pl.name}</strong><small>{countLabel(tracks.length)}{tracks.length < pl.trackPaths.length ? ` Â· ${pl.trackPaths.length - tracks.length} unavailable` : ''}</small></span></button><button className="dmex-mobile-icon" aria-label={`Options for playlist ${pl.name}`} onClick={() => nav.sheet({ kind: 'playlistMenu', playlistId: pl.id })}><MoreHorizontal size={21} /></button></div>; })}</RememberedScroll>}
       {root && tab === 'albums' && <RememberedScroll key="albums" scrollKey={routeKey(route)} positions={positions}><div className="dmex-mobile-list-toolbar"><span>{countLabel(albums.length, 'album')}</span></div><div className="dmex-mobile-album-grid">{albums.map(album => <button className={'dmex-mobile-album' + (isFeaturedAlbum(album.id) ? ' is-featured' : '')} key={album.id} onClick={() => nav.navigate({ kind: 'album', id: album.id })}><Artwork src={album.thumb} /><strong>{album.name}</strong><span>{album.artist}</span></button>)}</div>{!albums.length && empty('No albums yet', 'Your albums appear when you add music.')}</RememberedScroll>}
-      {root && tab === 'artists' && <RememberedScroll key="artists" scrollKey={routeKey(route)} positions={positions}><div className="dmex-mobile-list-toolbar"><span>{countLabel(artists.length, 'artist')}</span><CustomSelect label="Sort artists" value={artistSort} options={ARTIST_SORT_OPTIONS} onChange={value => { const next = parseArtistSort(value); setArtistSort(next); localStorage.setItem('dmex_artist_sort', next); }} /></div>{artists.map(artist => <button className="dmex-mobile-simple-row dmex-mobile-artist-row" key={artist.id} onClick={() => nav.navigate({ kind: 'artist', id: artist.id })}>{findArtistArtwork(artistImages, artist.name) ? <Artwork src={convertFileSrc(findArtistArtwork(artistImages, artist.name)!)} /> : <span className="dmex-mobile-initial">{artist.name.slice(0, 1).toLocaleUpperCase()}</span>}<span><strong>{artist.name}</strong><small>{countLabel(artist.trackIds.length)}</small></span><ChevronRight size={18} /></button>)}{!artists.length && empty('No artists yet', 'Your artists appear when you add music.')}</RememberedScroll>}
+      {root && tab === 'artists' && <ArtistList artists={artists} images={artistImages} sort={artistSort}
+        onSort={changeArtistSort} onOpen={openArtist} positions={positions} scrollKey={`${routeKey(route)}:${artistSort}`} />}
       {root && tab === 'folders' && <RememberedScroll key="folders" scrollKey={routeKey(route)} positions={positions}><div className="dmex-mobile-section-title"><h2>Music sources</h2><button className="dmex-mobile-icon" aria-label="Add music folder" onClick={() => nav.sheet({ kind: 'folder' })}><Plus size={22} /></button></div>{folders.map(([folder, tracks]) => <button className="dmex-mobile-simple-row" key={folder} onClick={() => nav.navigate({ kind: 'folder', id: folder })}><Folder size={25} /><span><strong>{folder.split(/[\\/]/).slice(-1)[0] || folder}</strong><small>{countLabel(tracks.length)}</small></span><ChevronRight size={18} /></button>)}{!folders.length && empty('Choose your music', 'Add a music folder or scan your Android audio library.')}</RememberedScroll>}
       {root && tab === 'discover' && <RememberedScroll key="discover" scrollKey={routeKey(route)} positions={positions} className="dmex-mobile-discover"><CloudFetchView onPlayCloudTrack={p.onCloudPlay} /></RememberedScroll>}
       {route.kind === 'search' && <><label className="dmex-mobile-search"><Search size={20} /><input aria-label="Search library" autoFocus value={query} placeholder="Tracks, albums, artists, playlists" onChange={e => setQuery(e.target.value)} />{query && <button className="dmex-mobile-icon" aria-label="Clear search" onClick={() => setQuery('')}><X size={18} /></button>}</label>{query.trim() ? <><div className="dmex-mobile-search-entities">{searchAlbums.map(a => <button key={a.id} onClick={() => nav.navigate({ kind: 'album', id: a.id })}><Disc3 size={16} /><span>{a.name}</span></button>)}{searchArtists.map(a => <button key={a.id} onClick={() => nav.navigate({ kind: 'artist', id: a.id })}><Users size={16} /><span>{a.name}</span></button>)}{p.playlists.filter(pl => pl.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(pl => <button key={pl.id} onClick={() => nav.navigate({ kind: 'playlist', id: pl.id })}><ListMusic size={16} /><span>{pl.name}</span></button>)}</div><div className="dmex-mobile-list-toolbar"><span>{countLabel(searchTracks.length)}</span></div>{searchTracks.length ? trackList(searchTracks, `search:${query}`, 'Search results') : empty('No matching tracks', 'Try a song name, artist or album.')}</> : empty('Find your next listen', 'Search your local library. Online music stays in Discover.')}</>}

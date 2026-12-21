@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { artistCacheKey, findArtistArtwork } from '../utils/artistEngine';
 
@@ -61,5 +61,6 @@ export function useArtistArtwork(names: string[]) {
     job.current.names = []; job.current.index = 0; job.current.failed = 0;
     setImages({}); setStatus({ running: false, done: 0, total: 0, failed: 0 });
   }, []);
-  return { images, status, start, pause, clear, ensure, missing: names.filter(name => !findArtistArtwork(images, name)).length };
+  const missing = useMemo(() => names.filter(name => !findArtistArtwork(images, name)).length, [names, images]);
+  return { images, status, start, pause, clear, ensure, missing };
 }

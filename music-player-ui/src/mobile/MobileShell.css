@@ -168,3 +168,15 @@ html[data-mobile-launch],html[data-mobile-launch] body{overscroll-behavior-x:non
 .dmex-mobile-page-scroll { padding-bottom:88px; }
 .dmex-mobile-track-scroll { padding-bottom:84px; box-sizing:border-box; }
 .dmex-mobile-track-index { bottom:80px; }
+
+/* A static tinted pill avoids re-filtering the entire scrolling library beneath it. */
+.app-layout[data-mobile-redesign=true] footer.bottom-player,
+.app-layout[data-mobile-redesign=true] footer.bottom-player:not(.expanded) {
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+}
+.dmex-mobile-mini-ambient .dmex-mobile-palette-field { animation:none; will-change:auto; }
+
+.dmex-mobile-artists-toolbar { padding-left:0; padding-right:0; }
+.dmex-mobile-artists-toolbar > span { white-space:nowrap; flex-shrink:0; }
+.dmex-mobile-artists-toolbar .custom-select { max-width:180px; min-width:0; }

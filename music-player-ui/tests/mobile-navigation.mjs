@@ -77,7 +77,10 @@ try {
         unknown: lib.routeTracks({ kind: 'artist', id: 'unknown-artist' }, tracks, new Set(), [], {}).length };
     });
     assert.deepEqual(consistency, { artists: true, albums: true, unknown: 1 });
+    assert.ok(await page.locator('.dmex-mobile-artist-row').count() < 40, 'Artist DOM stays bounded to the visible window');
+    await page.locator('.dmex-mobile-artists-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
     const unknown = page.locator('.dmex-mobile-artist-row').filter({ hasText: 'Unknown Artist' });
+    await unknown.waitFor();
     await unknown.scrollIntoViewIfNeeded();
     const unknownTop = await page.locator('.dmex-mobile-page-scroll').evaluate(el => el.scrollTop);
     await unknown.click();

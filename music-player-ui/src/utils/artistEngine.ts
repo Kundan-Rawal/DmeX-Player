@@ -32,9 +32,15 @@ const knownNames: { name: string; aliases: string[]; group?: boolean }[] = [
 ];
 const aliases = new Map(knownNames.flatMap(profile => [profile.name, ...profile.aliases]
   .map(name => [normalizeIdentity(name), profile] as const)));
+const identities = new Map<string, string>();
 export const artistIdentity = (name: string) => {
+  const cached = identities.get(name);
+  if (cached !== undefined) return cached;
   const id = normalizeIdentity(cleanArtistString(name));
-  return aliases.has(id) ? normalizeIdentity(aliases.get(id)!.name) : id;
+  const identity = aliases.has(id) ? normalizeIdentity(aliases.get(id)!.name) : id;
+  if (identities.size >= 16384) identities.clear();
+  identities.set(name, identity);
+  return identity;
 };
 export const canonicalArtistName = (name: string) => {
   const cleaned = cleanArtistString(name);
@@ -81,8 +87,23 @@ export const parseArtistSort = (value: string | null): ArtistSort =>
 export const sortArtists = (artists: ArtistProfile[], sort: ArtistSort) => [...artists].sort((a,b) =>
   (sort === 'most' ? b.trackIds.length-a.trackIds.length : sort === 'fewest' ? a.trackIds.length-b.trackIds.length : 0)
   || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) * (sort === 'za' ? -1 : 1) || a.id.localeCompare(b.id));
-export const findArtistArtwork = (images: Record<string,string>, name: string): string | undefined =>
-  images[artistCacheKey(name)] || Object.entries(images).find(([key]) => artistIdentity(key) === artistIdentity(name))?.[1];
+// React replaces artwork dictionaries on changes. Index each immutable snapshot once,
+// including missing lookups, instead of scanning every cached portrait for every artist.
+const artworkIndices = new WeakMap<Record<string, string>, Map<string, string>>();
+export const findArtistArtwork = (images: Record<string,string>, name: string): string | undefined => {
+  const direct = images[artistCacheKey(name)];
+  if (direct) return direct;
+  let index = artworkIndices.get(images);
+  if (!index) {
+    index = new Map();
+    for (const [key, path] of Object.entries(images)) {
+      const identity = artistIdentity(key);
+      if (!index.has(identity)) index.set(identity, path);
+    }
+    artworkIndices.set(images, index);
+  }
+  return index.get(artistIdentity(name));
+};
 
 export const buildArtistDictionary = (tracks: { path: string; artist?: string; albumArtist?: string }[]): ArtistProfile[] => {
   const artistMap = new Map<string, ArtistProfile>();

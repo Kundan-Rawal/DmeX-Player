@@ -25,3 +25,13 @@ assert.equal(a.sortArtists(groups,'most')[0].name,'A. R. Rahman');assert.equal(a
 assert.equal(a.sortArtists(groups,'az')[0].name,'A. R. Rahman');assert.equal(a.sortArtists(groups,'za')[0].name,'Sonu Nigam');
 assert.equal(a.findArtistArtwork({AR_Rahman:'cached.jpg'},'A. R. Rahman'),'cached.jpg','Existing portrait caches survive spelling normalization');
 console.log('PASS: initials, accents, Indic names, collaborations, groups, duplicate credits, artwork aliases and all artist sort orders');
+
+let scans = 0;
+const portraits = new Proxy({ AR_Rahman: 'portrait.jpg', Sonu_Nigam: 'sonu.jpg' }, { ownKeys(target) { scans++; return Reflect.ownKeys(target); } });
+for (let i = 0; i < 1500; i++) {
+  assert.equal(a.findArtistArtwork(portraits, 'A. R. Rahman'), 'portrait.jpg');
+  assert.equal(a.findArtistArtwork(portraits, `Missing artist ${i}`), undefined);
+}
+assert.equal(scans, 1, 'Repeated hits and misses must not rescan the full portrait cache');
+assert.equal(a.findArtistArtwork({...portraits, New_Artist:'new.jpg'}, 'New Artist'), 'new.jpg', 'A changed snapshot refreshes the index');
+console.log('PASS: thousands of portrait hits/misses perform a single cache scan');
