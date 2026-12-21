@@ -24,6 +24,23 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+    companion object { @Volatile var pendingAudio: String? = null }
+    private fun acceptAudio(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        if (uri.scheme != "content" && uri.scheme != "file") return
+        if (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0) {
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: SecurityException) {}
+        }
+        // Keep the URI grant alive by consuming it in this singleTask activity.
+        pendingAudio = if (uri.scheme == "file") uri.path else uri.toString()
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptAudio(intent)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (PlaybackService.instance?.handleMediaKey(event) == true) return true
         return super.dispatchKeyEvent(event)
@@ -62,6 +79,7 @@ class MainActivity : TauriActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        acceptAudio(intent)
         volumeControlStream = AudioManager.STREAM_MUSIC
         
         // --- PHASE 2: Register Headphone Disconnect Listener ---

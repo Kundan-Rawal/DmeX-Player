@@ -16,6 +16,7 @@ extern std::mutex g_irMutex, g_pathMutex;
 extern std::string g_lastLoadedPath;
 extern std::atomic<float> g_bassGain, g_subBassHz, g_bassField, g_bassMotionHz;
 extern std::atomic<float> g_trebleGain, g_denoiseIntensity, g_upscaleTarget, g_presenceBoost;
+extern std::atomic<float> g_duckGain;
 extern std::atomic<float> g_outputGain, g_masterVolume, g_outputPeak;
 extern std::atomic<bool> g_roomBass, g_bypassAll, g_ecoMode;
 extern std::atomic<bool> g_pauseRequested;

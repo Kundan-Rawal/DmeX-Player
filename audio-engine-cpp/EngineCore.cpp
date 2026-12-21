@@ -22,6 +22,7 @@ std::mutex g_irMutex, g_pathMutex;
 std::string g_lastLoadedPath;
 std::atomic<float> g_bassGain{0}, g_subBassHz{52}, g_bassField{0}, g_bassMotionHz{105};
 std::atomic<float> g_trebleGain{0}, g_denoiseIntensity{0}, g_upscaleTarget{0}, g_presenceBoost{0};
+std::atomic<float> g_duckGain{1};
 std::atomic<float> g_outputGain{1}, g_masterVolume{1}, g_outputPeak{0};
 std::atomic<bool> g_roomBass{false}, g_bypassAll{false};
 std::atomic<bool> g_pauseRequested{false};
@@ -109,6 +110,14 @@ void callback(ma_device*, void* output, const void*, ma_uint32 frames) {
     ma_engine_read_pcm_frames(&g_engine, output, frames, nullptr);
     transportFade.process(static_cast<float*>(output), frames, transportMute.load(std::memory_order_acquire));
     transportSilent.store(transportFade.silent(), std::memory_order_release);
+    static float duck = 1.0f;
+    const float targetDuck = g_duckGain.load();
+    float* mutableSamples = static_cast<float*>(output);
+    const float duckStep = 1.0f / (0.02f * ma_engine_get_sample_rate(&g_engine));
+    for (ma_uint32 i = 0; i < frames; ++i) {
+        duck += (std::clamp)(targetDuck - duck, -duckStep, duckStep);
+        mutableSamples[i*2] *= duck; mutableSamples[i*2+1] *= duck;
+    }
     const float* samples = static_cast<const float*>(output);
     float peak = 0;
     for (ma_uint32 i = 0; i < frames * 2; ++i)

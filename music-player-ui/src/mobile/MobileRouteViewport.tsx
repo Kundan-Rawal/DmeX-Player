@@ -144,7 +144,7 @@ export function MobileRouteViewport({ route, depth, disabled, swipeEnabled, onSw
     className="dmex-mobile-route-page" data-current={current} inert={!current} aria-hidden={!current || undefined}>
     <MobilePageActiveContext.Provider value={current}>{value.children}</MobilePageActiveContext.Provider>
   </div>;
-  return <main ref={viewport} className="dmex-mobile-main" data-motion="idle" inert={disabled} aria-hidden={disabled || undefined} aria-busy={busy}
+  return <main ref={viewport} className="dmex-mobile-main" inert={disabled} aria-hidden={disabled || undefined} aria-busy={busy}
     onClickCapture={event => {
       const native = event.nativeEvent as PointerEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } };
       if (suppressClick.current && (native.pointerType === 'touch' || native.sourceCapabilities?.firesTouchEvents)) { event.preventDefault(); event.stopPropagation(); }

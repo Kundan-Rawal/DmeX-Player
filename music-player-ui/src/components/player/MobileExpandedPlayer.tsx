@@ -134,17 +134,42 @@ export const MobileExpandedPlayer: React.FC<MobileExpandedPlayerProps> = (p) => 
   const safeTitle  = p.trackTitle?.trim()  || '\u200B';
   const safeArtist = p.trackArtist?.trim() || '\u200B';
 
+  const titleWrap = useRef<HTMLDivElement>(null), artistWrap = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState({ title: false, artist: false });
+  useEffect(() => {
+    const measure = () => {
+      const width = (el: HTMLElement | null, text: string, selector: string) => {
+        const node = el?.querySelector<HTMLElement>(selector);
+        if (!el || !node) return false;
+        const canvas = document.createElement('canvas'), context = canvas.getContext('2d');
+        if (!context) return false;
+        const style = getComputedStyle(node);
+        context.font = style.font;
+        const spacing = parseFloat(style.letterSpacing) || 0;
+        return context.measureText(text).width + Math.max(0, text.length - 1) * spacing > el.clientWidth + 1;
+      };
+      setOverflow({ title: width(titleWrap.current, safeTitle, '.mep-title'), artist: width(artistWrap.current, safeArtist, '.mep-artist') });
+    };
+    const observer = new ResizeObserver(measure);
+    if (titleWrap.current) observer.observe(titleWrap.current);
+    if (artistWrap.current) observer.observe(artistWrap.current);
+    let active = true;
+    void document.fonts.ready.then(() => { if (active) measure(); });
+    measure();
+    return () => { active = false; observer.disconnect(); };
+  }, [safeTitle, safeArtist, isLandscape, panel]);
+
   const TitleNode = useMemo(() => (
-    safeTitle.length > 22
+    overflow.title
       ? <Marquee play={visualsReady} speed={38} gradient={false} delay={1.5}><h1 className="mep-title" style={{ paddingRight: 60, margin: 0 }}>{safeTitle}</h1></Marquee>
       : <h1 className="mep-title">{safeTitle}</h1>
-  ), [safeTitle, visualsReady]);
+  ), [safeTitle, visualsReady, overflow.title]);
 
   const ArtistNode = useMemo(() => (
-    safeArtist.length > 28
+    overflow.artist
       ? <Marquee play={visualsReady} speed={32} gradient={false} delay={1.5}><span className="mep-artist" style={{ paddingRight: 60 }}>{safeArtist}</span></Marquee>
       : <span className="mep-artist">{safeArtist}</span>
-  ), [safeArtist, visualsReady]);
+  ), [safeArtist, visualsReady, overflow.artist]);
 
   const panelOpen = panel !== 'none';
 
@@ -275,8 +300,8 @@ export const MobileExpandedPlayer: React.FC<MobileExpandedPlayerProps> = (p) => 
             <div className="mep-track-details">
             {/* 2. Title & Artist */}
             <div className="mep-track-header">
-              <div className="mep-title-wrap">{TitleNode}</div>
-              <div className="mep-artist-wrap">{ArtistNode}</div>
+              <div ref={titleWrap} className="mep-title-wrap">{TitleNode}</div>
+              <div ref={artistWrap} className="mep-artist-wrap">{ArtistNode}</div>
             </div>
 
             {/* 3. Taste Pills */}
@@ -292,7 +317,7 @@ export const MobileExpandedPlayer: React.FC<MobileExpandedPlayerProps> = (p) => 
           </div>
         )}
         {panelOpen && (
-          <div id="mep-content-panel" className={'mep-panel' + (panel === 'queue' ? ' mep-panel--queue' : '')}>
+          <div id="mep-content-panel" className={'mep-panel' + (panel === 'queue' ? ' mep-panel--queue' : panel === 'dsp' ? ' mep-panel--dsp' : '')}>
             {panel === 'queue' && visualsReady && (p.queuePanel || <div className="mep-queue-empty"><ListMusic size={28} /><span>No queued tracks</span></div>)}
             {panel === 'lyrics' && (
               <div className="mep-lyrics-scroll" ref={lyricsRef}>

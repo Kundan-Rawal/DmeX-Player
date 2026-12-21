@@ -242,6 +242,8 @@ extern "C" int execute_audio_command(const char* input) {
 #else
             std::fprintf(stderr, "[Playback] Stream ready in %lld ms\n", elapsed);
 #endif
+        } else if (command == "DUCK") {
+            g_duckGain.store(bounded(number(args), 0.0f, 1.0f));
         } else if (command == "STOP") {
             Suspended suspend; engine_release_source(); dsp_flush_all_state(); restore_audio_parameters();
             g_lastLoadedPath.clear(); playbackPath.clear();

@@ -38,6 +38,12 @@ export function useArtistArtwork(names: string[]) {
       if (mounted.current) setStatus({ running: state.enabled, done: state.index, total: state.names.length, failed: state.failed });
     }
   }, []);
+  const ensure = useCallback(async (name: string) => {
+    const key = artistCacheKey(name);
+    if (imagesRef.current[key]) return;
+    const path = await invoke<string | null>('download_artist_art', { artistName: name }).catch(() => null);
+    if (path && mounted.current) setImages(previous => ({ ...previous, [key]: path }));
+  }, []);
   const start = useCallback(() => {
     const state = job.current;
     if (state.index >= state.names.length) {
@@ -55,5 +61,5 @@ export function useArtistArtwork(names: string[]) {
     job.current.names = []; job.current.index = 0; job.current.failed = 0;
     setImages({}); setStatus({ running: false, done: 0, total: 0, failed: 0 });
   }, []);
-  return { images, status, start, pause, clear, missing: names.filter(name => !images[artistCacheKey(name)]).length };
+  return { images, status, start, pause, clear, ensure, missing: names.filter(name => !images[artistCacheKey(name)]).length };
 }

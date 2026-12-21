@@ -57,7 +57,7 @@ function Fixture() {
     <output data-testid="selected-view">{view}</output>
   </>;
   if (player) return <div style={{ position: 'fixed', inset: 0 }}>
-    <MobileExpandedPlayer isExpanded trackTitle="Test Track" trackArtist="Test Artist" albumArt={null}
+    <MobileExpandedPlayer isExpanded trackTitle={new URLSearchParams(location.search).get("title") || "Test Track"} trackArtist="Test Artist" albumArt={null}
       isPlaying currentTime={12} duration={180} isShuffle={false} repeatMode="OFF" repeatDeg={0} repeatBusy={false}
       isAnalyzing={false} isManualOverride={false} detectedProfile={null} smartTaste="QUALITY" isCurrentFavorite={false}
       lyrics={[{ time: 0, text: 'First lyric' }, { time: 20, text: 'Second lyric' }]} activeLyricIndex={0} scanProgress=""

@@ -60,6 +60,8 @@ try {
     await page.getByRole('button', { name: 'DSP Controls', exact: true }).click();
     await page.getByRole('heading', { name: 'Fine-Tune DSP' }).waitFor();
     assert.equal(await page.locator('.mep-art').count(), 0, 'DSP replaces the artwork');
+    assert.equal(await page.locator('.mep-panel--dsp').evaluate(panel => [...panel.querySelectorAll('*')].filter(node => ['auto','scroll'].includes(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1).length), 0, 'DSP has no nested scroll containers');
+    assert.equal(await page.getByText('Over Budget', { exact: false }).count(), 0, 'Unused DSP diagnostics are removed');
     for (const [i, selector] of fixedSelectors.entries()) same(await page.locator(selector).boundingBox(), fixed[i], 'DSP preserves ' + selector);
     assert.ok(await page.locator('.mep-panel').evaluate(n => n.scrollWidth <= n.clientWidth + 1), 'DSP fits center panel');
     await page.waitForTimeout(400);

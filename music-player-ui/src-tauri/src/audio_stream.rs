@@ -453,6 +453,30 @@ pub unsafe extern "C" fn rust_stream_seek(handle: *mut c_void, frame: u64) -> i3
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn zero_frame_xing_header_does_not_block_audio() {
+        let root = root();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/audio/metadata.mp3");
+        let mut bytes = fs::read(fixture).unwrap();
+        let marker = bytes.windows(4).position(|v| v == b"Info" || v == b"Xing").expect("MP3 fixture with duration header");
+        bytes[marker+8..marker+12].fill(0);
+        let path = root.join("zero-frames.mp3");
+        fs::write(&path, &bytes).unwrap();
+        let mut stream = AudioStream::open(path.to_str().unwrap(), 48000).unwrap();
+        assert!(all(&mut stream).len() > 48000, "Audio frames remain playable");
+        assert_eq!(fs::read(&path).unwrap(), bytes, "Recovery never edits source files");
+        drop(stream); fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn user_supplied_track_streams_to_end() {
+        let Ok(path) = std::env::var("DMEX_REGRESSION_AUDIO") else { return; };
+        let mut stream = AudioStream::open(&path, 48000).expect("Open supplied track");
+        let mut total = 0;
+        let mut buffer = vec![0.0; 4096 * stream.channels];
+        loop { let frames = stream.read(4096, Some(&mut buffer)).expect("Decode supplied track"); if frames == 0 { break; } total += frames; }
+        assert!(total > 48000 * 300, "Expected a complete song, got {total} frames");
+        eprintln!("Supplied track decoded {total} frames");
+    }
     use std::{
         fs,
         io::Write,

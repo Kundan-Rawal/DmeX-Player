@@ -19,6 +19,7 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -37,6 +38,7 @@ class PlaybackService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val clicks = HeadsetClicks()
     private var state = JSONObject()
+    private var wakeLock: PowerManager.WakeLock? = null
     private var foreground = false
     private var focused = false
     private val focusRecovery = FocusRecovery()
@@ -49,9 +51,14 @@ class PlaybackService : Service() {
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 focused = true
+                NativeMediaBridge.send(11)
                 if (focusRecovery.gain() && NativeMediaBridge.stateFlags() and 1 != 0) { promote(); NativeMediaBridge.send(9) }
             }
-            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Stay playing while a notification lowers only the playback gain.
+                NativeMediaBridge.send(10)
+            }
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 focusRecovery.loss(change != AudioManager.AUDIOFOCUS_LOSS, NativeMediaBridge.stateFlags() and 2 != 0)
                 focused = false; clearClicks(); NativeMediaBridge.send(8)
             }
@@ -65,14 +72,16 @@ class PlaybackService : Service() {
     }
     private val poll = object : Runnable {
         override fun run() {
-            val playing = NativeMediaBridge.stateFlags() and 2 != 0
+            val flags = NativeMediaBridge.stateFlags()
+            val playing = flags and 2 != 0
+            if (!playing && lastPlaying && flags and 8 != 0) { handler.postDelayed(this, 100); return }
             if (playing != lastPlaying) {
                 lastPosition = position()
                 lastUpdate = SystemClock.elapsedRealtime()
                 lastPlaying = playing
                 publish()
             }
-            handler.postDelayed(this, if (playing) 750 else 2000)
+            handler.postDelayed(this, 250)
         }
     }
     override fun onCreate() {
@@ -139,6 +148,7 @@ class PlaybackService : Service() {
             audio.requestAudioFocus(request)
         } else @Suppress("DEPRECATION") audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
         focused = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (focused) NativeMediaBridge.send(11)
         return focused
     }
     private fun dispatch(action: Int) {
@@ -193,6 +203,9 @@ class PlaybackService : Service() {
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         else startForeground(NOTIFICATION, notification)
         foreground = true
+        if (wakeLock?.isHeld != true) {
+            wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DmeX:Playback").apply { setReferenceCounted(false); acquire() }
+        }
     }
     private fun publish() {
         val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
@@ -202,6 +215,7 @@ class PlaybackService : Service() {
             .setState(if (lastPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, position(), if (lastPlaying) 1f else 0f, SystemClock.elapsedRealtime()).build())
         if (!lastPlaying && foreground && !focusRecovery.suspended) {
             stopForeground(STOP_FOREGROUND_DETACH); foreground = false
+            wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
             if (!focusRecovery.suspended) {
                 if (Build.VERSION.SDK_INT >= 26) focusRequest?.let { audio.abandonAudioFocusRequest(it) }
                 else @Suppress("DEPRECATION") audio.abandonAudioFocus(focusListener)
@@ -214,6 +228,8 @@ class PlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
         focusRecovery.cancel()
+        NativeMediaBridge.send(11)
+        wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null
         handler.removeCallbacksAndMessages(null)
         unregisterReceiver(noisy)
         session.isActive = false; session.release()

@@ -11,6 +11,7 @@ mod db;
 mod sbr;
 mod audio_decode;
 mod audio_stream;
+mod playback_queue;
 mod audio_signature;
 mod metadata;
 mod media_source;
@@ -51,10 +52,21 @@ async fn mobile_media_update(app: tauri::AppHandle, state: serde_json::Value) ->
     { let _ = (app, state); Ok(()) }
 }
 
+#[tauri::command]
+async fn mobile_open_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    { tauri::async_runtime::spawn_blocking(move || {
+        let media = app.state::<android_media::Media<tauri::Wry>>();
+        let result: serde_json::Value = media.0.run_mobile_plugin("takeOpenFile", serde_json::json!({})).map_err(|e| e.to_string())?;
+        Ok(result["path"].as_str().map(str::to_owned))
+    }).await.map_err(|e| e.to_string())? }
+    #[cfg(not(target_os = "android"))]
+    { let _ = app; Ok(None) }
+}
+
 static DB_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 static ACTIVE_SOURCE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 static SIGNATURE_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-#[cfg(target_os = "android")]
 static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 
 fn open_audio_file(path: &str) -> Result<std::fs::File, String> {
@@ -159,7 +171,6 @@ extern "C" {
     fn get_audio_status_json(output: *mut c_char, capacity: i32) -> i32;
     fn apply_audio_settings(values: *const f32, count: i32) -> i32;
     fn audio_track_finished() -> bool;
-    #[cfg(target_os = "android")]
     fn audio_transport_flags() -> i32;
     fn get_audio_settings(output: *mut f32);
     fn audio_set_hrtf_path(path: *const c_char);
@@ -199,7 +210,12 @@ async fn audio_command(mut cmd: String) -> Result<(), String> {
                 let _ = media.0.run_mobile_plugin::<serde_json::Value>("userTransport", serde_json::json!({}));
             }
         }
-        execute_resolved_audio_command(&mut cmd)
+        let mut queue = playback_queue::QUEUE.lock().map_err(|e| e.to_string())?;
+        let result = execute_resolved_audio_command(&mut cmd);
+        if cmd.starts_with("LOAD ") { queue.armed = false; }
+        if matches!(cmd.as_str(), "STOP" | "PAUSE" | "PAUSE_DEVICE") { queue.armed = false; }
+        if cmd == "PLAY" && result.is_ok() { queue.armed = true; }
+        result
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -874,8 +890,9 @@ pub fn run() {
         })
         .plugin(tauri_plugin_store::Builder::new().build())
         .setup(|app| {
-            #[cfg(target_os = "android")]
             let _ = APP_HANDLE.set(app.handle().clone());
+            #[cfg(target_os = "android")]
+            playback_queue::start();
             let app_dir = app.path().app_data_dir().expect("Failed to get app data dir");
             std::fs::create_dir_all(&app_dir)?;
             let sofa = app_dir.join("subject_003.sofa");
@@ -947,7 +964,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            mobile_haptic, mobile_media_update, remove_missing_track, fetch_library, add_to_library, add_library_tracks, clear_library, save_art_to_cache, extract_and_cache_art,download_artist_art,nuke_artist_cache,cache_dsp_asset,
+            playback_queue::mobile_queue_sync, playback_queue::mobile_queue_snapshot, mobile_open_file, mobile_haptic, mobile_media_update, remove_missing_track, fetch_library, add_to_library, add_library_tracks, clear_library, save_art_to_cache, extract_and_cache_art,download_artist_art,nuke_artist_cache,cache_dsp_asset,
             toggle_favorite, update_play_stats, update_profile, get_playlists, save_playlist, delete_playlist, get_all_artist_images, get_setting, set_setting,
             audio_command, audio_status, audio_apply_settings, extract_and_load_ir, audio_metrics, analyze_current_track, analyze_audio_file, analyze_track_signature, cancel_track_signature, read_file_head, scan_directory, scan_mobile_audio,
             scan_android_music, pick_music_folder, extract_audio_metadata, record_play, identify_lyrics_song, download_cloud_stream, fetch_cloud_api,

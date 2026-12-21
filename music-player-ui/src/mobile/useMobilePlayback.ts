@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { IS_ANDROID } from '../types';
 import { Track } from '../types';
 import { advanceQueue, createQueue, discardMissingTrack, emptyQueue, insertQueue, MobileQueue, moveQueueEntry, moveQueueTo, parseQueue, previousQueue, queueCurrent, removeQueueEntry, shuffleQueue } from './queue';
 
-export interface MobileLoadOptions { autoplay?: boolean; position?: number }
+export interface MobileLoadOptions { autoplay?: boolean; position?: number; native?: boolean }
 const KEY = 'dmex_mobile_queue_v1';
 export function useMobilePlayback(enabled: boolean, ready: boolean, library: Track[], load: (track: Track, options?: MobileLoadOptions) => Promise<void>, stats: (path: string, seconds: number, counted: boolean) => void, onMissing?: (path: string) => void) {
   const [queue, setQueue] = useState<MobileQueue>(() => enabled ? parseQueue(localStorage.getItem(KEY)) : emptyQueue());
@@ -15,7 +17,38 @@ export function useMobilePlayback(enabled: boolean, ready: boolean, library: Tra
   const nextBlock = useRef<string | undefined>(undefined), intent = useRef(0), restored = useRef(false);
   const fallback = useRef<Track | null>(null);
   const telemetry = useRef({ path: '', time: 0, listened: 0, pending: 0, counted: false });
-  const commit = useCallback((value: MobileQueue) => { ref.current = value; setQueue(value); }, []);
+  const nativeRevision = useRef(0);
+  const pendingSync = useRef(Promise.resolve());
+  const adopt = useRef<(snapshot: {queue: MobileQueue; revision: number; playing: boolean}) => void>(() => {});
+  const commit = useCallback((value: MobileQueue, force = false) => {
+    const expected = ref.current.currentId;
+    ref.current = value; setQueue(value);
+    if (enabled && IS_ANDROID) pendingSync.current = pendingSync.current.then(async () => {
+      const snapshot = await invoke<{queue: MobileQueue; revision: number; playing: boolean}>('mobile_queue_sync', { queue: value, expected, force });
+      if (snapshot.queue.currentId !== value.currentId) adopt.current(snapshot);
+      else nativeRevision.current = Math.max(nativeRevision.current, snapshot.revision);
+    }).catch(() => setError('Background queue could not be synchronized.'));
+  }, [enabled]);
+  adopt.current = snapshot => {
+    if (!snapshot.queue?.entries || snapshot.revision <= nativeRevision.current) return;
+    nativeRevision.current = snapshot.revision;
+    const changed = snapshot.queue.currentId !== ref.current.currentId;
+    ref.current = snapshot.queue; setQueue(snapshot.queue);
+    if (changed) {
+      const entry = queueCurrent(snapshot.queue);
+      if (entry) { flush(); void loader.current(entry.track, { native: true, autoplay: snapshot.playing }).catch(() => setError('Player display could not be updated.')); }
+    }
+  };
+  useEffect(() => {
+    if (!enabled || !IS_ANDROID) return;
+    let disposed = false;
+    const subscription = listen<{queue: MobileQueue; revision: number; playing: boolean}>('mobile-queue-changed', event => adopt.current(event.payload));
+    const errors = listen<string>('mobile-queue-error', event => setError(event.payload));
+    const refresh = () => { if (!document.hidden) void invoke<{queue: MobileQueue; revision: number; playing: boolean} | null>('mobile_queue_snapshot', { after: nativeRevision.current }).then(value => { if (!disposed && value) adopt.current(value); }).catch(() => {}); };
+    document.addEventListener('visibilitychange', refresh);
+    const timer = setInterval(refresh, 1000);
+    return () => { disposed = true; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); void subscription.then(stop => stop()); void errors.then(stop => stop()); };
+  }, [enabled]);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
@@ -46,7 +79,8 @@ export function useMobilePlayback(enabled: boolean, ready: boolean, library: Tra
         const entry = queueCurrent(value); if (!entry) break;
         attempted.add(entry.track.path);
         telemetry.current = { path: entry.track.path, time: options.position || 0, listened: 0, pending: 0, counted: false };
-        commit(value);
+        commit(value, true);
+        await pendingSync.current;
         try { await loader.current(libraryRef.current.find(t => t.path === entry.track.path) || entry.track, options); return; }
         catch {
           if (id !== intent.current) return;

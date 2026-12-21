@@ -123,12 +123,6 @@ export function AdvancedAudioPanel({ onManualEdit }: { onManualEdit?: () => void
           onChange={id => { void audio.loadAsset(id, true).catch(() => {}); }} />
       </div>)}
     </div>
-    <div className="audio-engine-status">
-      <span>Peak {audio.status ? (20 * Math.log10(Math.max(audio.status.outputPeak, 1e-6))).toFixed(1) : '-'} dBFS</span>
-      <span>Reduction {audio.status ? (-20 * Math.log10(Math.max(audio.status.limiterGain, 1e-6))).toFixed(1) : '0'} dB</span>
-      <span>DSP {audio.status?.callbackLoadPercent?.toFixed(1) || '0'}% of buffer budget</span>
-      <span>DSP Delay {audio.status ? (audio.status.processingDelayFrames / audio.status.sampleRate * 1000).toFixed(1) : '0'} ms</span>
-      <span>Over Budget {audio.status?.overBudgetCallbacks || 0}</span>
-    </div>
+
   </section>;
 }

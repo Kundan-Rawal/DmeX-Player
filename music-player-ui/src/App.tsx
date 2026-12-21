@@ -414,6 +414,26 @@ function App() {
     document.documentElement.dataset.mobileLaunch = appearance;
     try { localStorage.setItem('dmex_mobile_appearance', appearance); } catch {}
   }, [isDarkMode, isBooted]);
+  useEffect(() => {
+    if (!IS_ANDROID || !isBooted) return;
+    let active = true, checking = false;
+    const check = async () => {
+      if (checking || document.hidden) return;
+      checking = true;
+      try {
+        const path = await invoke<string | null>('mobile_open_file');
+        if (active && path) {
+          const track = playlistRef.current.find(track => track.path === path) || { path, name: 'Opening audio…', artist: '', album: '', duration: 0, source: 'local' as const };
+          await mobilePlaybackRef.current.start([track], track, 'Opened from Files');
+        }
+      } catch (error) { console.error('Open audio file', error); }
+      finally { checking = false; }
+    };
+    void check();
+    const timer = setInterval(check, 800);
+    document.addEventListener('visibilitychange', check);
+    return () => { active = false; clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [isBooted]);
   useEffect(() => { mobilePlayback.progress(currentTime, isPlaying); }, [currentTime, isPlaying, mobilePlayback.progress]);
 
   
@@ -640,7 +660,7 @@ function App() {
           lastReactUpdate.current = now;
         }
 
-        if (m.finished) {
+        if (m.finished && !IS_ANDROID) {
           setIsPlaying(false);
           if (!isTransitioningRef.current) {
             isTransitioningRef.current = true;
@@ -957,10 +977,9 @@ function App() {
   }, []);
 
   const playTrack = async (track:Track, options: MobileLoadOptions = {}) => {
-    if (!track || !includeLibraryTrack(track, libraryFiltersRef.current)) return;
+    if (!track) return;
     const id=++loadIdRef.current;
-    sound.beginSource();
-    try { await writeToEngine('STOP'); } catch (_) {}
+    if (!options.native) { sound.beginSource(); try { await writeToEngine('STOP'); } catch (_) {} }
     if (id!==loadIdRef.current) return;
     currentTimeRef.current=0;lastCountedTrackRef.current=null;setDuration(track.duration || 0);
     setCurrentTrack(track);setIsPlaying(false);setCurrentTime(0);setTrackTitle(track.name);setTrackArtist(track.artist);
@@ -969,7 +988,7 @@ function App() {
     try{
       if(id!==loadIdRef.current) return;
       let playbackPath = track.path;
-      if (IS_MOBILE && track.source === 'cloud' && track.sourceId) {
+      if (!options.native && IS_MOBILE && track.source === 'cloud' && track.sourceId) {
         const result = JSON.parse(await invoke<string>('fetch_cloud_api', { url: `https://saavn.dev/api/songs?ids=${encodeURIComponent(track.sourceId)}` }));
         const urls = result?.data?.[0]?.downloadUrl;
         const url = Array.isArray(urls) && urls[urls.length - 1]?.url;
@@ -977,12 +996,12 @@ function App() {
         playbackPath = await invoke<string>('download_cloud_stream', { url });
         if (id !== loadIdRef.current) return;
       }
-      await writeToEngine(`LOAD ${playbackPath}`);
+      if (!options.native) await writeToEngine(`LOAD ${playbackPath}`);
       if(id!==loadIdRef.current) return;
-      await sound.loadSource(playbackPath);
+      if (!options.native) await sound.loadSource(playbackPath);
       if(id!==loadIdRef.current) return;
       if (options.position && options.position > 0) { await writeToEngine(`SEEK ${options.position}`); setCurrentTime(options.position); }
-      if (options.autoplay !== false) { await writeToEngine('PLAY'); if (id === loadIdRef.current) setIsPlaying(true); }
+      if (options.autoplay !== false) { if (!options.native) await writeToEngine('PLAY'); if (id === loadIdRef.current) setIsPlaying(true); }
 
       setTimeout(async()=>{
         if(id!==loadIdRef.current) return;

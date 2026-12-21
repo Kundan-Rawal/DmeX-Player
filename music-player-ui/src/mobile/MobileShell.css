@@ -149,3 +149,7 @@ html[data-mobile-launch],html[data-mobile-launch] body{overscroll-behavior-x:non
 [aria-current]>.dmex-tab-label{font-weight:750;transform:scale(1)}
 @media(orientation:landscape) and (max-height:600px){.dmex-mobile-tabs{--dmex-tab-size:18px}}
 @media(prefers-reduced-motion:reduce){.dmex-tab-label{transition:none}}
+
+.dmex-mobile-track-section { background: transparent; }
+.dmex-mobile-current-section { right: auto; width: max-content; max-width: calc(100% - 48px); border-radius: 0 0 12px 12px; padding: 4px 14px; background: var(--m-bg); z-index: 3; }
+.dmex-mobile-collection-summary > .dmex-mobile-initial { width:58px; height:58px; flex:0 0 58px; border-radius:50%; }

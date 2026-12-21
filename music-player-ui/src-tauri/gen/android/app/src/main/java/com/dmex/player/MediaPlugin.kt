@@ -21,6 +21,14 @@ object NativeMediaBridge {
 @TauriPlugin
 class MediaPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
+    fun takeOpenFile(invoke: Invoke) {
+        activity.runOnUiThread {
+            val value = MainActivity.pendingAudio
+            MainActivity.pendingAudio = null
+            invoke.resolve(JSObject().put("path", value))
+        }
+    }
+    @Command
     fun userTransport(invoke: Invoke) {
         activity.runOnUiThread { PlaybackService.instance?.cancelAutoResume(); invoke.resolve(JSObject()) }
     }
